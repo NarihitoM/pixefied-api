@@ -3,7 +3,8 @@
   "functions": {
     "api/*.ts": {
       "maxDuration": 30,
-      "memory": 1024
+      "memory": 1024,
+      "includeFiles": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm}"
     }
   }
 }

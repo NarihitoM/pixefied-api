@@ -2,35 +2,19 @@ import { readFile } from "node:fs/promises";
 import type { LabelPrediction, ModelPreset, OnnxModelConfig } from "../types.js";
 import { resizeToSquareRgb } from "../utils/image.js";
 import { ensureCachedFile } from "./modelCache.js";
-
-interface OrtTensor {
-  data: Float32Array;
-  dims: readonly number[];
-}
-
-interface OrtSession {
-  inputNames: readonly string[];
-  outputNames: readonly string[];
-  run(feeds: Record<string, OrtTensor>): Promise<Record<string, OrtTensor>>;
-}
-
-interface OrtModule {
-  InferenceSession: {
-    create(path: string, options?: Record<string, unknown>): Promise<OrtSession>;
-  };
-  Tensor: new (type: "float32", data: Float32Array, dims: readonly number[]) => OrtTensor;
-}
+import { createFloat32Tensor, getOrCreateSession } from "./ortRuntime.js";
 
 const DEFAULT_PRESET_CONFIGS: Record<Exclude<ModelPreset, "custom">, OnnxModelConfig> = {
   general: {
     modelUrl:
       process.env.PIXEFIED_GENERAL_MODEL_URL ??
-      "https://huggingface.co/onnx-community/mobilenetv3_small_100.lamb_in1k/resolve/main/onnx/model_quantized.onnx",
+      "https://huggingface.co/onnx-community/mobilenetv3_small_100.lamb_in1k/resolve/main/onnx/model.onnx",
     labelsUrl:
       process.env.PIXEFIED_GENERAL_LABELS_URL ??
       "https://raw.githubusercontent.com/pytorch/hub/master/imagenet_classes.txt",
     inputSize: 224,
     multiLabel: false,
+    threshold: 0.12,
   },
   anime: {
     modelUrl:
@@ -45,18 +29,7 @@ const DEFAULT_PRESET_CONFIGS: Record<Exclude<ModelPreset, "custom">, OnnxModelCo
   },
 };
 
-const sessionCache = new Map<string, Promise<OrtSession>>();
 const labelsCache = new Map<string, Promise<string[]>>();
-
-async function loadOrt(): Promise<OrtModule | null> {
-  try {
-    const moduleName = "onnxruntime-node";
-    const mod = (await import(moduleName)) as unknown as OrtModule;
-    return mod;
-  } catch {
-    return null;
-  }
-}
 
 function parseLabels(raw: string, isCsv: boolean): string[] {
   const lines = raw
@@ -104,11 +77,6 @@ export async function classifyWithOnnx(
   overrideConfig?: Partial<OnnxModelConfig>,
   cacheDir?: string,
 ): Promise<LabelPrediction[]> {
-  const ort = await loadOrt();
-  if (!ort) {
-    return [];
-  }
-
   const baseConfig = DEFAULT_PRESET_CONFIGS[preset];
   const config: OnnxModelConfig = {
     modelUrl: overrideConfig?.modelUrl ?? baseConfig.modelUrl,
@@ -118,20 +86,8 @@ export async function classifyWithOnnx(
     threshold: overrideConfig?.threshold ?? baseConfig.threshold,
   };
 
-  const sessionKey = `${preset}:${config.modelUrl}`;
-  if (!sessionCache.has(sessionKey)) {
-    sessionCache.set(
-      sessionKey,
-      (async () => {
-        const modelPath = await ensureCachedFile(config.modelUrl, `${preset}.onnx`, cacheDir);
-        return ort.InferenceSession.create(modelPath, {
-          executionProviders: ["cpu"],
-          intraOpNumThreads: 1,
-          interOpNumThreads: 1,
-        });
-      })(),
-    );
-  }
+  const sessionKey = `classify:${preset}:${config.modelUrl}`;
+  const modelPath = await ensureCachedFile(config.modelUrl, `${preset}.onnx`, cacheDir);
 
   const labelsKey = `${preset}:${config.labelsUrl}`;
   if (!labelsCache.has(labelsKey)) {
@@ -140,7 +96,11 @@ export async function classifyWithOnnx(
       (async () => {
         const isCsv = config.labelsUrl.endsWith(".csv");
         const ext = isCsv ? "csv" : "txt";
-        const labelsPath = await ensureCachedFile(config.labelsUrl, `${preset}_labels.${ext}`, cacheDir);
+        const labelsPath = await ensureCachedFile(
+          config.labelsUrl,
+          `${preset}_labels.${ext}`,
+          cacheDir,
+        );
         const text = await readFile(labelsPath, "utf-8");
         return parseLabels(text, isCsv);
       })(),
@@ -148,7 +108,7 @@ export async function classifyWithOnnx(
   }
 
   const [session, labels] = await Promise.all([
-    sessionCache.get(sessionKey)!,
+    getOrCreateSession(sessionKey, modelPath),
     labelsCache.get(labelsKey)!,
   ]);
 
@@ -181,10 +141,10 @@ export async function classifyWithOnnx(
     return [];
   }
 
-  const tensor = new ort.Tensor("float32", floatData, dims);
+  const tensor = createFloat32Tensor(floatData, dims);
   const outputs = await session.run({ [inputName]: tensor });
   const rawOutput = outputs[outputName]?.data;
-  if (!rawOutput) {
+  if (!(rawOutput instanceof Float32Array)) {
     return [];
   }
 
@@ -193,6 +153,7 @@ export async function classifyWithOnnx(
     : softmax(rawOutput);
 
   const threshold = config.threshold ?? minConfidence;
+  const effectiveMin = preset === "general" ? Math.min(minConfidence, threshold) : Math.max(minConfidence, threshold);
 
   return scores
     .map((score, idx) => ({
@@ -200,7 +161,7 @@ export async function classifyWithOnnx(
       confidence: Number(score.toFixed(4)),
       source: `onnx-${preset}`,
     }))
-    .filter((item) => item.confidence >= Math.max(minConfidence, threshold))
+    .filter((item) => item.confidence >= effectiveMin)
     .sort((a, b) => b.confidence - a.confidence)
     .slice(0, topK);
 }

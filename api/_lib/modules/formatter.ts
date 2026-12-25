@@ -17,11 +17,15 @@ export function formatPrompt(result: AnalysisResultData, options?: PromptOptions
   const labels = result.labels
     .map((l) => `${l.name} (${Math.round(l.confidence * 100)}%)`)
     .join(", ");
+  const objects = result.objects
+    .map((o) => `${o.name} (${Math.round(o.confidence * 100)}%, ${o.region})`)
+    .join(", ");
 
   if (format === "compact") {
     const segments = [
       `IMG[${result.meta.imageType} ${result.meta.width}x${result.meta.height} ${result.meta.brightness}/${result.meta.sharpness}]`,
       labels ? `LABELS[${labels}]` : "",
+      objects ? `OBJECTS[${objects}]` : "",
       includeColors && colors ? `COLORS[${colors}]` : "",
       includeText && cleanText ? `TEXT[${cleanText.replace(/\s+/g, " ")}]` : "",
     ].filter(Boolean);
@@ -36,6 +40,9 @@ export function formatPrompt(result: AnalysisResultData, options?: PromptOptions
     ];
     if (labels) {
       lines.push(`  <labels>${labels}</labels>`);
+    }
+    if (objects) {
+      lines.push(`  <objects>${objects}</objects>`);
     }
     if (includeColors && colors) {
       lines.push(`  <colors>${colors}</colors>`);
@@ -54,6 +61,9 @@ export function formatPrompt(result: AnalysisResultData, options?: PromptOptions
   ];
   if (labels) {
     lines.push(`- Labels: ${labels}`);
+  }
+  if (objects) {
+    lines.push(`- Objects: ${objects}`);
   }
   if (includeColors && colors) {
     lines.push(`- Dominant Colors: ${colors}`);

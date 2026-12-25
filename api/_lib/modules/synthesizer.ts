@@ -10,6 +10,19 @@ function orientationLabel(width: number, height: number): string {
   return "square";
 }
 
+function pluralize(word: string, count: number): string {
+  if (count === 1) {
+    return word;
+  }
+  if (word === "person") {
+    return "people";
+  }
+  if (word.endsWith("s") || word.endsWith("x") || word.endsWith("ch")) {
+    return `${word}es`;
+  }
+  return `${word}s`;
+}
+
 export function synthesizeDescription(
   meta: AnalysisMeta,
   labels: LabelPrediction[],
@@ -18,9 +31,8 @@ export function synthesizeDescription(
 ): string {
   const parts: string[] = [];
   const orientation = orientationLabel(meta.width, meta.height);
-  const article = meta.brightness === "balanced" ? "A" : "A";
 
-  let lead = `${article} ${meta.brightness}, ${meta.sharpness} ${orientation} ${meta.imageType} (${meta.width}x${meta.height}, ${meta.aspectRatio})`;
+  let lead = `A ${meta.brightness}, ${meta.sharpness} ${orientation} ${meta.imageType} (${meta.width}x${meta.height}, ${meta.aspectRatio})`;
   if (labels.length > 0) {
     const topLabels = labels
       .slice(0, 3)
@@ -31,12 +43,18 @@ export function synthesizeDescription(
   parts.push(`${lead}.`);
 
   if (objects.length > 0) {
-    const grouped = new Map<string, number>();
+    const grouped = new Map<string, { count: number; regions: Set<string> }>();
     for (const obj of objects) {
-      grouped.set(obj.name, (grouped.get(obj.name) ?? 0) + 1);
+      const entry = grouped.get(obj.name) ?? { count: 0, regions: new Set<string>() };
+      entry.count += 1;
+      entry.regions.add(obj.region);
+      grouped.set(obj.name, entry);
     }
     const summary = Array.from(grouped.entries())
-      .map(([name, count]) => `${count} ${name}${count > 1 ? "s" : ""}`)
+      .map(([name, info]) => {
+        const regions = Array.from(info.regions).slice(0, 2).join(", ");
+        return `${info.count} ${pluralize(name, info.count)} (${regions})`;
+      })
       .join(", ");
     parts.push(`Detected objects: ${summary}.`);
   }

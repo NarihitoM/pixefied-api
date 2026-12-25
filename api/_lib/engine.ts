@@ -14,6 +14,7 @@ import type {
 import { analyzeVisuals } from "./modules/analytics.js";
 import { CustomClassifier } from "./modules/customClassifier.js";
 import { cosineSimilarity, extractFeatureVectors } from "./modules/features.js";
+import { detectObjectsWithOnnx } from "./modules/objectDetector.js";
 import { classifyWithOnnx } from "./modules/onnxClassifier.js";
 import { synthesizeDescription } from "./modules/synthesizer.js";
 import { decodeImage, resolveImageBuffer } from "./utils/image.js";
@@ -34,43 +35,76 @@ export async function analyzeImageEngine(
 ): Promise<AnalysisResultData> {
   const started = performance.now();
   const preset = options?.preset ?? "general";
-  const tasks = options?.tasks ?? ["analytics", "classify"];
+  const tasks = options?.tasks ?? ["analytics", "classify", "detect"];
   const topK = options?.topK ?? 5;
   const minConfidence = options?.minConfidence ?? 0.25;
 
   const { full, resized, rawBuffer } = await decodeImage(input);
   const meta = analyzeVisuals(full, resized);
 
-  const labels: LabelPrediction[] = [];
-  if (tasks.includes("classify")) {
-    if (options?.customModel) {
-      const custom = CustomClassifier.fromJSON(options.customModel);
-      const customPreds = await custom.predictBuffer(rawBuffer, topK, minConfidence);
-      labels.push(...customPreds);
-    }
+  const shouldClassify = tasks.includes("classify");
+  const shouldDetect =
+    tasks.includes("detect") || (shouldClassify && preset === "general");
 
-    if (preset === "general" || preset === "anime") {
-      try {
-        const onnxPreds = await classifyWithOnnx(
-          rawBuffer,
-          preset,
-          topK,
-          minConfidence,
-          options?.onnxConfig,
-          options?.cacheDir,
-        );
-        labels.push(...onnxPreds);
-      } catch {
-      }
-    }
+  const labels: LabelPrediction[] = [];
+  const objects: DetectedObject[] = [];
+
+  const work: Array<Promise<void>> = [];
+
+  if (shouldClassify && options?.customModel) {
+    work.push(
+      (async () => {
+        const custom = CustomClassifier.fromJSON(options.customModel!);
+        const customPreds = await custom.predictBuffer(rawBuffer, topK, minConfidence);
+        labels.push(...customPreds);
+      })(),
+    );
   }
+
+  if (shouldClassify && (preset === "general" || preset === "anime")) {
+    work.push(
+      (async () => {
+        try {
+          const onnxPreds = await classifyWithOnnx(
+            rawBuffer,
+            preset,
+            topK,
+            minConfidence,
+            options?.onnxConfig,
+            options?.cacheDir,
+          );
+          labels.push(...onnxPreds);
+        } catch {
+        }
+      })(),
+    );
+  }
+
+  if (shouldDetect) {
+    work.push(
+      (async () => {
+        try {
+          const detected = await detectObjectsWithOnnx(
+            rawBuffer,
+            full.width,
+            full.height,
+            Math.max(0.3, minConfidence),
+            15,
+            options?.cacheDir,
+          );
+          objects.push(...detected);
+        } catch {
+        }
+      })(),
+    );
+  }
+
+  await Promise.all(work);
 
   labels.sort((a, b) => b.confidence - a.confidence);
   const topLabels = labels.slice(0, topK);
 
   const text: OcrResult = { fullText: "", blocks: [] };
-  const objects: DetectedObject[] = [];
-
   const description = synthesizeDescription(meta, topLabels, objects, text);
   const timingMs = Math.round(performance.now() - started);
 
