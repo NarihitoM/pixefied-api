@@ -4,7 +4,7 @@
 
 # pixefied-api
 
-Vercel Serverless machine learning API for **pixefied** — turns images into structured visual analytics, custom-trained or ONNX labels, similarity scores, and deterministic scene descriptions designed for **non-vision (text-only) AI models**, without using generative AI models.
+Serverless machine learning API for **pixefied** — turns images into structured visual analytics, custom-trained or ONNX labels, similarity scores, and deterministic scene descriptions designed for **non-vision (text-only) AI models**, without using generative AI models.
 
 ## Features
 
