@@ -1,0 +1,106 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "PixefiedAnalysisResult",
+  "type": "object",
+  "required": ["meta", "labels", "objects", "text", "description", "timingMs"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": [
+        "width",
+        "height",
+        "format",
+        "aspectRatio",
+        "imageType",
+        "brightness",
+        "sharpness",
+        "dominantColors"
+      ],
+      "properties": {
+        "width": { "type": "integer" },
+        "height": { "type": "integer" },
+        "format": { "type": "string" },
+        "aspectRatio": { "type": "string" },
+        "imageType": {
+          "type": "string",
+          "enum": ["photo", "screenshot", "document", "illustration", "graphic"]
+        },
+        "brightness": {
+          "type": "string",
+          "enum": ["dark", "balanced", "light"]
+        },
+        "sharpness": {
+          "type": "string",
+          "enum": ["blurry", "soft", "sharp"]
+        },
+        "dominantColors": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["hex", "name", "ratio"],
+            "properties": {
+              "hex": { "type": "string" },
+              "name": { "type": "string" },
+              "ratio": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "confidence", "source"],
+        "properties": {
+          "name": { "type": "string" },
+          "confidence": { "type": "number" },
+          "source": { "type": "string" }
+        }
+      }
+    },
+    "objects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "confidence", "region", "box"],
+        "properties": {
+          "name": { "type": "string" },
+          "confidence": { "type": "number" },
+          "region": { "type": "string" },
+          "box": {
+            "type": "object",
+            "required": ["x", "y", "width", "height"],
+            "properties": {
+              "x": { "type": "number" },
+              "y": { "type": "number" },
+              "width": { "type": "number" },
+              "height": { "type": "number" }
+            }
+          }
+        }
+      }
+    },
+    "text": {
+      "type": "object",
+      "required": ["fullText", "blocks"],
+      "properties": {
+        "fullText": { "type": "string" },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["text", "confidence", "region"],
+            "properties": {
+              "text": { "type": "string" },
+              "confidence": { "type": "number" },
+              "region": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "description": { "type": "string" },
+    "timingMs": { "type": "number" }
+  }
+}
