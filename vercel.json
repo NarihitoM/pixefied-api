@@ -4,7 +4,7 @@
     "api/*.ts": {
       "maxDuration": 30,
       "memory": 1024,
-      "includeFiles": "node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm}"
+      "includeFiles": "{node_modules/onnxruntime-web/dist/ort-wasm-simd-threaded.{mjs,wasm},node_modules/tesseract.js/**,node_modules/tesseract.js-core/**}"
     }
   }
 }

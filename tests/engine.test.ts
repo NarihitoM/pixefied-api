@@ -61,4 +61,17 @@ describe("pixefied Vercel ML engine", () => {
     expect(same.likelyDuplicate).toBe(true);
     expect(diff.similarity).toBeLessThan(same.similarity);
   });
+
+  it("extracts visible text via OCR on dark-background images", async () => {
+    const svg = `<svg width="600" height="200" xmlns="http://www.w3.org/2000/svg">
+      <rect width="100%" height="100%" fill="#000000"/>
+      <text x="50%" y="55%" font-family="Arial, sans-serif" font-size="64" font-weight="bold" fill="#ffffff" text-anchor="middle">NariAi Assistance</text>
+    </svg>`;
+    const textImg = await sharp(Buffer.from(svg)).png().toBuffer();
+    const result = await analyzeImageEngine(textImg, { tasks: ["analytics", "ocr"] });
+
+    expect(result.text.fullText.toLowerCase()).toContain("nariai");
+    expect(result.text.fullText.toLowerCase()).toContain("assistance");
+    expect(result.description).toContain("Visible text:");
+  }, 30000);
 });

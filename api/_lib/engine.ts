@@ -16,6 +16,7 @@ import { CustomClassifier } from "./modules/customClassifier.js";
 import { cosineSimilarity, extractFeatureVectors } from "./modules/features.js";
 import { detectObjectsWithOnnx } from "./modules/objectDetector.js";
 import { classifyWithOnnx } from "./modules/onnxClassifier.js";
+import { extractTextWithOcr } from "./modules/ocr.js";
 import { synthesizeDescription } from "./modules/synthesizer.js";
 import { decodeImage, resolveImageBuffer } from "./utils/image.js";
 
@@ -35,7 +36,7 @@ export async function analyzeImageEngine(
 ): Promise<AnalysisResultData> {
   const started = performance.now();
   const preset = options?.preset ?? "general";
-  const tasks = options?.tasks ?? ["analytics", "classify", "detect"];
+  const tasks = options?.tasks ?? ["analytics", "classify", "detect", "ocr"];
   const topK = options?.topK ?? 5;
   const minConfidence = options?.minConfidence ?? 0.25;
 
@@ -45,9 +46,11 @@ export async function analyzeImageEngine(
   const shouldClassify = tasks.includes("classify");
   const shouldDetect =
     tasks.includes("detect") || (shouldClassify && preset === "general");
+  const shouldOcr = tasks.includes("ocr");
 
   const labels: LabelPrediction[] = [];
   const objects: DetectedObject[] = [];
+  let text: OcrResult = { fullText: "", blocks: [] };
 
   const work: Array<Promise<void>> = [];
 
@@ -99,12 +102,22 @@ export async function analyzeImageEngine(
     );
   }
 
+  if (shouldOcr) {
+    work.push(
+      (async () => {
+        try {
+          text = await extractTextWithOcr(rawBuffer, meta.brightness, options?.cacheDir);
+        } catch {
+        }
+      })(),
+    );
+  }
+
   await Promise.all(work);
 
   labels.sort((a, b) => b.confidence - a.confidence);
   const topLabels = labels.slice(0, topK);
 
-  const text: OcrResult = { fullText: "", blocks: [] };
   const description = synthesizeDescription(meta, topLabels, objects, text);
   const timingMs = Math.round(performance.now() - started);
 
